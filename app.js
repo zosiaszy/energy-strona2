@@ -188,95 +188,96 @@
   }
 
   /* ------------------------------------------------------ references -- */
-  // The rail scrolls natively (touch, trackpad, keyboard). This adds arrows,
-  // mouse drag, a counter/progress line and a slow autoplay that stops for good
-  // as soon as the visitor takes over.
+  // An endless strip that drifts on its own. The card set is cloned once and the
+  // scroll position wraps by one set width, so the loop is seamless. It moves
+  // scrollLeft (not a transform), so swipe, trackpad and mouse drag still work.
+  // It pauses on hover, touch, keyboard focus and while a quote is open; with
+  // reduced motion it stays a plain swipeable row.
   (function () {
     var wrap = $('.refs__carousel');
-    if (!wrap) return;
+    if (!wrap || reduce) return;
     var track = $('.refs__track', wrap);
-    var cards = $$('.ref', track);
-    var prev = $('.refs__prev', wrap), next = $('.refs__next', wrap), play = $('.refs__play', wrap);
-    var now = $('.refs__now', wrap), fill = $('.refs__fill', wrap);
-    var playing = !reduce, hovered = false, onScreen = false, target = null, targetTimer = 0;
-
-    function step() { return cards.length > 1 ? cards[1].offsetLeft - cards[0].offsetLeft : track.clientWidth; }
-    function maxX() { return track.scrollWidth - track.clientWidth; }
-    function visibleCount() { return Math.max(1, Math.round(track.clientWidth / step())); }
-    function lastStart() { return Math.max(0, cards.length - visibleCount()); }
-    function index() { return Math.min(lastStart(), Math.round(track.scrollLeft / step())); }
-    // while a smooth scroll is still running, repeated clicks count from where it is heading
-    function current() { return target !== null ? target : index(); }
-    function go(i) {
-      i = Math.max(0, Math.min(lastStart(), i));
-      target = i; clearTimeout(targetTimer); targetTimer = setTimeout(function () { target = null; }, 650);
-      track.scrollTo({ left: Math.min(maxX(), i * step()), behavior: reduce ? 'auto' : 'smooth' });
-    }
-    function sync() {
-      var x = track.scrollLeft, m = maxX();
-      prev.disabled = x <= 2;
-      next.disabled = x >= m - 2;
-      track.classList.toggle('is-end', x >= m - 2);
-      var first = index() + 1, last = Math.min(cards.length, first + visibleCount() - 1);
-      now.textContent = first === last ? String(first) : first + '–' + last;
-      fill.style.setProperty('--p', String((track.clientWidth + x) / track.scrollWidth));
-    }
-    function stopForGood() {
-      playing = false;
-      play.setAttribute('aria-pressed', 'true');
-      play.setAttribute('aria-label', 'Włącz automatyczne przewijanie');
-    }
-    function tickAuto() {
-      if (!playing || hovered || !onScreen || document.hidden) return;
-      if (track.scrollLeft >= maxX() - 2) go(0); else go(current() + 1);
-    }
-
-    prev.addEventListener('click', function () { stopForGood(); go(current() - 1); });
-    next.addEventListener('click', function () { stopForGood(); go(current() + 1); });
-    play.addEventListener('click', function () {
-      if (playing) { stopForGood(); return; }
-      playing = true;
-      play.setAttribute('aria-pressed', 'false');
-      play.setAttribute('aria-label', 'Zatrzymaj automatyczne przewijanie');
+    var originals = $$('.ref', track);
+    originals.forEach(function (card) {
+      var c = card.cloneNode(true);
+      c.setAttribute('aria-hidden', 'true');
+      c.setAttribute('inert', '');
+      $$('details', c).forEach(function (d) { d.open = false; });
+      track.appendChild(c);
     });
-    track.addEventListener('scroll', function () { requestAnimationFrame(sync); }, { passive: true });
-    track.addEventListener('keydown', function (e) {
-      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); stopForGood(); go(current() + (e.key === 'ArrowRight' ? 1 : -1)); }
-    });
-    // touch and wheel are already native; any of them means the visitor is driving
-    track.addEventListener('touchstart', stopForGood, { passive: true });
-    track.addEventListener('wheel', function (e) { if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) stopForGood(); }, { passive: true });
-    wrap.addEventListener('mouseenter', function () { hovered = true; });
-    wrap.addEventListener('mouseleave', function () { hovered = false; });
-    wrap.addEventListener('focusin', function () { hovered = true; });
-    wrap.addEventListener('focusout', function () { hovered = false; });
+    track.classList.add('is-live');
 
-    // mouse drag (pointer: fine only), with a guard so a drag never clicks a <summary>
+    var SPEED = 32;               // px per second
+    var setW = 0, last = 0, pos = 0, onScreen = false, hold = 0;
+    var paused = { hover: false, focus: false, touch: false, open: false, drag: false };
+    function measure() {
+      setW = track.children[originals.length].offsetLeft - originals[0].offsetLeft;
+      pos = track.scrollLeft;
+    }
+    function wrapPos() {
+      if (setW <= 0) return;
+      if (track.scrollLeft >= setW) { track.scrollLeft -= setW; pos = track.scrollLeft; }
+    }
+    function isPaused() {
+      for (var k in paused) if (paused[k]) return true;
+      return !onScreen || document.hidden;
+    }
+    function frame(t) {
+      var dt = last ? Math.min(64, t - last) : 0;
+      last = t;
+      if (!isPaused() && performance.now() > hold) {
+        // keep our own float position: sub-pixel steps get rounded away on some screens
+        pos += SPEED * dt / 1000;
+        track.scrollLeft = pos;
+        wrapPos();
+      } else {
+        pos = track.scrollLeft;
+      }
+      requestAnimationFrame(frame);
+    }
+
+    wrap.addEventListener('mouseenter', function () { paused.hover = true; });
+    wrap.addEventListener('mouseleave', function () { paused.hover = false; });
+    wrap.addEventListener('focusin', function () { paused.focus = true; });
+    wrap.addEventListener('focusout', function () { paused.focus = false; });
+    track.addEventListener('touchstart', function () { paused.touch = true; }, { passive: true });
+    track.addEventListener('touchend', function () { paused.touch = false; hold = performance.now() + 2500; }, { passive: true });
+    track.addEventListener('scroll', function () { if (!paused.drag) wrapPos(); }, { passive: true });
+    $$('details', track).forEach(function (d) {
+      d.addEventListener('toggle', function () { paused.open = $$('details[open]', track).length > 0; });
+    });
+
+    // mouse drag, with a guard so a drag never opens a quote
     var drag = null, moved = false;
     track.addEventListener('pointerdown', function (e) {
       if (e.pointerType !== 'mouse' || e.button !== 0 || e.target.closest('summary, a, button')) return;
-      drag = { x: e.clientX, left: track.scrollLeft }; moved = false;
+      drag = { x: e.clientX, left: track.scrollLeft }; moved = false; paused.drag = true;
     });
     addEventListener('pointermove', function (e) {
       if (!drag) return;
       var dx = e.clientX - drag.x;
-      if (!moved && Math.abs(dx) > 6) { moved = true; stopForGood(); track.classList.add('is-drag'); }
-      if (moved) track.scrollLeft = drag.left - dx;
+      if (!moved && Math.abs(dx) > 6) { moved = true; track.classList.add('is-drag'); }
+      if (moved) {
+        var x = drag.left - dx;
+        if (x < 0) { x += setW; drag.left += setW; }
+        track.scrollLeft = x;
+        wrapPos();
+      }
     });
     addEventListener('pointerup', function () {
       if (!drag) return;
-      var was = moved; drag = null;
-      if (was) { track.classList.remove('is-drag'); go(index()); }
+      drag = null; paused.drag = false; track.classList.remove('is-drag');
+      hold = performance.now() + 1500;
     });
     track.addEventListener('click', function (e) { if (moved) { e.preventDefault(); e.stopPropagation(); moved = false; } }, true);
 
     if ('IntersectionObserver' in window) {
-      new IntersectionObserver(function (en) { onScreen = en[0].isIntersecting; }, { threshold: 0.4 }).observe(wrap);
-    }
-    if (reduce) stopForGood();
-    setInterval(tickAuto, 5500);
-    addEventListener('resize', sync, { passive: true });
-    sync();
+      new IntersectionObserver(function (en) { onScreen = en[0].isIntersecting; }, { threshold: 0.2 }).observe(wrap);
+    } else { onScreen = true; }
+    addEventListener('resize', measure, { passive: true });
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(measure);
+    measure();
+    requestAnimationFrame(frame);
   })();
 
   /* ----------------------------------------------------------- route -- */
