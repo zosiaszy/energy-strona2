@@ -287,13 +287,7 @@ html.js .svc__body:not(.is-open) { display: none; }
 @media (hover: hover) and (pointer: fine) {
   .ref:hover { transform: translateY(-4px); box-shadow: 0 18px 40px -22px rgba(58, 168, 224, .45); }
 }
-.ref__top { display: flex; align-items: center; gap: 12px; }
-.ref__logo {
-  flex: none; width: 48px; height: 48px; border-radius: 12px; display: grid; place-items: center;
-  background: #EEF3F6; color: #0D1720; font-family: var(--sc-font-display); font-weight: 800; font-stretch: 112%; font-size: .82rem; letter-spacing: .02em;
-  box-shadow: 0 6px 16px -8px rgba(0, 0, 0, .6);
-}
-.ref__logo img { width: 80%; height: 80%; object-fit: contain; }
+.ref__top { display: flex; align-items: flex-start; gap: 12px; padding-bottom: var(--sc-4); border-bottom: 1px solid var(--sc-hairline); }
 .ref__who { display: grid; gap: 2px; min-width: 0; }
 .ref__who strong { font-family: var(--sc-font-display); font-stretch: 108%; font-weight: 700; font-size: clamp(1rem, .92rem + .3vw, 1.15rem); line-height: 1.2; letter-spacing: -0.01em; }
 .ref__who span { color: var(--sc-ink-soft); font-size: var(--sc-t-xs); line-height: 1.35; }
